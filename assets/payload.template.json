@@ -1,0 +1,22 @@
+{
+  "case_id": "来自 /input/case.json（可留空，脚本优先读 --case）",
+  "status": "success | partial | failed",
+  "output_contract": {
+    "<字段名>": "<值，严格按 task.md 的 output_contract>"
+  },
+  "_contract_fields": ["<逐一列出 task.md 中 output_contract 的字段名，供自检>"],
+  "summary": {
+    "tables_cleaned": 0,
+    "rows_in": 0,
+    "rows_out": 0,
+    "cells_flagged_missing": 0,
+    "cells_flagged_outlier": 0,
+    "duplicate_groups_merged": 0
+  },
+  "sources": [
+    {"path": "/input/dictionary.md", "role": "data_dictionary", "used_at": "L12"}
+  ],
+  "uncertainty": [
+    "未确认的事项写在这里，例如：字段 X 单位未写明，未换算"
+  ]
+}

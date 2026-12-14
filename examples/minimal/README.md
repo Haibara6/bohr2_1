@@ -4,26 +4,27 @@
 
 ## 输入
 
-`data/table.csv`（已含 4 类故障：重复行、`-999` 缺失、`ND` 未检测、`μg/mL` 与 `mg/L` 单位混写、`1234.5` 疑似越界）+ `dictionary.md`。
+`data/table.csv`（已含故障：重复行、`-999` 缺失、`ND` 未检测、`μg/mL` 与 `mg/L` 单位混写、`1234.5` 疑似越界）+ `dictionary.md`。
 
-## 清洗要点（按 SKILL.md 规则）
+## 按字典写 config.json（主轨）
 
-1. 快照 `table.csv`（记录 SHA-256）。
-2. 主键归一化后：S01 两行重复 → 保留 1 行，记 `merge_duplicate`。
-3. `conc`：`-999` → `entry_missing` 置空；`ND` → `not_detected` 置空；`0.5 μg/mL` → 换算 `0.5 mg/L`（系数 1.0，留映射）；`1234.5` 超出 `[0,500]` → 保留并标记 `kept_unresolved`。
-4. 生成 `cleaned/table.csv`、`rules.json`、`change_log.jsonl`，再运行 finalize 对账。
+本目录已给出 `config.json`（对应 `data/table.csv` 的字段级规则），把 `dictionary.md` 的语义映射成 `clean.py` 的配置。关键点：
 
-## 调用方式
+- 主键 `sample_id + timestamp`，归一化 `lower_strip`（`s02 ` 的尾随空格被归一化）。
+- `conc` 的单位在独立 `unit` 列：用 `unit_column="unit"` + `unit_map`（`mg/L→1.0`、`μg/mL→1.0`），脚本按行换算/统一单位；`unit` 列本身 `role=ignore` 保留原始值。
+- `conc`：`physical_max=500`，`missing_sentinels={"-999":"entry_missing","ND":"not_detected"}`，`outlier_method="physical_only"`（越界只标记、不删除）。
+- `output_contract` 用内置占位符 `@rows` 等让脚本自动填清洗后的统计量。
+
+## 调用方式（端到端）
 
 ```bash
-python3 /skills/weekly-skill/scripts/finalize.py \
+python3 /skills/weekly-skill/scripts/clean.py \
+  --config /app/work/config.json \
   --case /input/case.json \
-  --payload /app/work/payload.json \
-  --cleaned /app/work/cleaned \
-  --rules /app/work/rules.json \
-  --changes /app/work/change_log.jsonl \
   --out /app/output
 ```
+
+脚本自动：快照原始表（SHA-256）→ 探测编码/分隔符 → 缺失分类（不插补）→ 异常标记（不删除）→ 主键去重 → 单位换算 → 生成 `cleaned/`、`rules.json`、`change_log.jsonl`、`quality_report.md/json`、`result.json`，并对账（非零退出表示失败）。
 
 ## 示意输出（节选，标明为示例）
 
@@ -33,10 +34,15 @@ python3 /skills/weekly-skill/scripts/finalize.py \
 {
   "case_id": "example-001",
   "status": "success",
-  "summary": {"tables_cleaned": 1, "rows_in": 6, "rows_out": 5},
+  "cleaned_row_count": 5,
+  "missing_cell_count": 2,
   "change_records": {"total": 5, "file": "change_log.jsonl"},
   "example_note": "示意输出，非正式案例结果"
 }
 ```
 
 `quality_report.md` 中的缺失率、重复组数、转换条数均由 `cleaned/table.csv` 重算得出，与结果表一致。
+
+## 备轨（config 表达不了的特例）
+
+手写清洗产出 `cleaned/`、`rules.json`、`change_log.jsonl`、`payload.json`，再 `python3 scripts/finalize.py --case ... --payload ... --cleaned ... --rules ... --changes ... --out ...` 收尾对账。

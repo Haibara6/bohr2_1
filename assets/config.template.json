@@ -1,0 +1,62 @@
+{
+  "_comment": "clean.py 的配置模板：把数据字典/工单的字段级规则映射到这里。<...> 需替换为实际值；脚本忽略未知键。字段说明见 SKILL.md 第 3 步与 references/output-contract.md。",
+  "case_id": "<case.json 的 case_id，或留空让脚本从 --case 自动读>",
+  "status": "success",
+  "tables": [
+    {
+      "file": "<表格文件路径，相对 /app/work 或绝对>",
+      "name": "<输出文件名，如 table1>",
+      "primary_keys": ["<主键列名1>", "<主键列名2>"],
+      "key_normalization": "lower_strip",
+      "columns": [
+        {
+          "name": "<键列名>",
+          "role": "key",
+          "dtype": "str"
+        },
+        {
+          "name": "<指标列名>",
+          "role": "metric",
+          "dtype": "float",
+          "unit": "<原单位>",
+          "target_unit": "<目标单位>",
+          "unit_factor": 1.0,
+          "unit_column": "<若单位在单独列里，写该列名，否则删掉此行>",
+          "unit_map": {
+            "mg/L": 1.0,
+            "μg/mL": 1.0
+          },
+          "physical_min": 0.0,
+          "physical_max": 500.0,
+          "allow_zero": true,
+          "missing_sentinels": {
+            "": "entry_missing",
+            " ": "entry_missing",
+            "-999": "entry_missing",
+            "NA": "entry_missing",
+            "ND": "not_detected",
+            "<LOD": "below_lod"
+          },
+          "outlier_method": "iqr",
+          "significant_figures": null
+        }
+      ]
+    }
+  ],
+  "cross_table_align": {
+    "notes": [
+      "<同一主键跨表单位不一致时，写清已在各表 unit_factor 统一到哪个目标单位>"
+    ]
+  },
+  "output_contract": {
+    "<task.md 声明的契约字段名1>": "@rows",
+    "<契约字段名2>": "@missing",
+    "<契约字段名3>": "@duplicates"
+  },
+  "sources": [
+    {"path": "/input/dictionary.md", "role": "data_dictionary", "used_at": "<行号>"}
+  ],
+  "uncertainty": [
+    "<无法判定或需人工确认的事项，逐条写>"
+  ]
+}

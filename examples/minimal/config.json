@@ -1,0 +1,38 @@
+{
+  "case_id": "example-001",
+  "status": "success",
+  "tables": [
+    {
+      "file": "data/table.csv",
+      "name": "table",
+      "primary_keys": ["sample_id", "timestamp"],
+      "key_normalization": "lower_strip",
+      "columns": [
+        {"name": "sample_id", "role": "key", "dtype": "str"},
+        {"name": "timestamp", "role": "key", "dtype": "str"},
+        {
+          "name": "conc",
+          "role": "metric",
+          "dtype": "float",
+          "target_unit": "mg/L",
+          "unit_column": "unit",
+          "unit_map": {"mg/L": 1.0, "μg/mL": 1.0},
+          "physical_min": 0.0,
+          "physical_max": 500.0,
+          "allow_zero": true,
+          "missing_sentinels": {"-999": "entry_missing", "ND": "not_detected"},
+          "outlier_method": "physical_only",
+          "significant_figures": null
+        },
+        {"name": "unit", "role": "ignore"}
+      ]
+    }
+  ],
+  "output_contract": {
+    "cleaned_row_count": "@rows",
+    "missing_cell_count": "@missing",
+    "duplicate_count": "@duplicates"
+  },
+  "sources": [{"path": "dictionary.md", "role": "data_dictionary"}],
+  "uncertainty": ["S05 的 1234.5 超出物理上限 500，疑似小数点错位；无工单依据，保留原值并标记"]
+}

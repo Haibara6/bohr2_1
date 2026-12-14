@@ -60,7 +60,16 @@ description: 科研数据清洗与处理。当任务要求读取数据字典与�
 
 ### 第 3 步：按工单顺序清洗（五类处理都要覆盖）
 
-严格按工单顺序执行，逐字段记录规则。完整决策表见 `references/cleaning-rules.md`。要点：
+**主轨（优先）**：把字典/工单的字段级规则映射成一份 `config.json`（模板见 `assets/config.template.json`），运行端到端脚本——它确定性完成编码/分隔符探测、缺失分类、异常标记、主键去重、单位换算、跨表对齐、报告重算与 `result.json` 组装：
+
+```bash
+python3 /skills/weekly-skill/scripts/clean.py \
+  --config /app/work/config.json --case /input/case.json --out /app/output
+```
+
+**备轨（config 表达不了的特例）**：手写清洗，产出 `cleaned/`、`rules.json`、`change_log.jsonl`、`payload.json`，再用 `scripts/finalize.py` 收尾。只有字典/工单有脚本无法表达的特殊步骤时才走这条。
+
+无论哪条轨，清洗决策都必须遵守：
 
 1. **缺失值**：识别哨兵（空串、空白、`-999`、`NA`、`ND`、`<LOD`、`null` 等），按字典判定其语义（未检测 / 低于检出限 / 录入缺失），**标记而不插补**；真值 0 保留为 0。
 2. **异常值**：结合物理上下限 + 分布诊断（IQR / MAD / Z 分数），区分「真实高值」「加样失误」「录入错误」；对每条给出保留/剔除/盖帽的明确理由，绝不静默删除。
@@ -68,11 +77,13 @@ description: 科研数据清洗与处理。当任务要求读取数据字典与�
 4. **格式与单位**：编码、分隔符、日期时区、数值文本混排、科学计数法、单位换算、有效数字，全部保留映射表；换算后保留原始值列或映射表，保证可逆。
 5. **数据质量报告**：字段级问题清单（缺失率、异常条数、重复组、转换记录）+ 处理动作 + 影响范围；所有数字由结果表重新计算。
 6. **跨表对齐**：同一主键在多张表中出现、且同一指标单位不一致（如 `mg/L` 与 `μg/mL`）时，先按字典统一主键口径与目标单位，再合并比较；保留每张表的原始值与换算映射，不静默覆盖。
-7. **统计假设留痕**：异常判定的方法选择（IQR / MAD / Z 分数）本身是一条统计假设，写进 `rules.json` 并注明理由与参数。
+7. **统计假设留痕**：异常判定的方法选择（IQR / MAD / Z 分数）本身是一条统计假设，写进 `rules.json` 并注明理由与参数（`outlier_method` 在 config 里显式指定）。
+8. **数据库字段**：若案例给 SQLite/CSV 表并要求查询，先读字段字典，用参数化查询取数，再对查询结果做同样的清洗与复核；查询语句与返回行数写入 `run.log`。
+9. **图表选择**：若任务要求图表（如异常诊断的箱线图/分布直方图），只从清洗后的数据生成，附生成代码与数据来源路径；图表是证据不是装饰，选型理由写进 `rules.json`。
 
 ### 第 4 步：输出结果
 
-推荐流程：先在 `/app/work` 写好 `cleaned/`、`rules.json`、`change_log.jsonl` 与 `payload.json`（模板见 `assets/payload.template.json`），再运行 `scripts/finalize.py` 自动生成质量报告、`result.json` 并做对账。在 `/app/output/` 下交付（文件名以任务书为准，无规定时用下列默认名）：
+主轨由 `clean.py` 直接写入 `/app/output`；备轨用 `finalize.py` 收尾。交付文件（文件名以任务书为准，无规定时用下列默认名）：
 
 - `result.json`：**必须包含 `case_id` + `task.md` 中 `output_contract` 的全部字段**，另加 `status`、`summary`、`artifacts`、`sources`、`uncertainty`、`change_records`、`quality_checks`。结构见 `references/output-contract.md`。
 - `cleaned/`：清洗后的表格（CSV，UTF-8）。
@@ -83,7 +94,7 @@ description: 科研数据清洗与处理。当任务要求读取数据字典与�
 
 ### 第 5 步：一致性自检（必须执行）
 
-用脚本对账：`python3 /skills/weekly-skill/scripts/finalize.py ...`。若该路径不存在（安装目录不同），先 `find /skills -name finalize.py` 或 `ls /skills/weekly-skill` 定位，再以其实际路径调用。至少验证：
+`clean.py` / `finalize.py` 都会在收尾时执行对账并**非零退出**表示失败。脚本路径若不在 `/skills/weekly-skill/scripts/`，先 `find /skills -name clean.py` 定位。至少验证：
 
 1. `result.json` 含 `case_id` 与 `output_contract` 全部字段；
 2. 质量报告中的缺失率/异常条数/重复组数/转换条数与 `cleaned/` 结果表逐项相等；
@@ -111,19 +122,17 @@ description: 科研数据清洗与处理。当任务要求读取数据字典与�
 
 ## 最小调用示例（示例，非正式案例）
 
-输入 `data/table.csv`（示意，含 3 行、3 处故障：编码、`-999` 缺失、单位混写）与 `dictionary.md`；调用：
+输入 `data/table.csv`（示意，含故障：`-999` 缺失、`ND` 未检测、`μg/mL` 与 `mg/L` 单位混写、重复行、越界值）与 `dictionary.md`；按字典写成 `config.json` 后调用：
 
 ```bash
-python3 /skills/weekly-skill/scripts/finalize.py \
-  --case /input/case.json --payload /app/work/payload.json \
-  --cleaned /app/work/cleaned --rules /app/work/rules.json \
-  --changes /app/work/change_log.jsonl --out /app/output
+python3 /skills/weekly-skill/scripts/clean.py \
+  --config /app/work/config.json --case /input/case.json --out /app/output
 ```
 
 示意输出 `result.json`（节选，标明为示例）：
 
 ```json
-{"case_id": "example-001", "status": "success", "example_note": "示意输出，非正式案例结果"}
+{"case_id": "example-001", "status": "success", "cleaned_row_count": 5, "example_note": "示意输出，非正式案例结果"}
 ```
 
-依赖：Python 3.8+；`pandas` 可选（缺失时回退标准库 `csv`/`json`），无网络依赖。完整说明见 `references/` 与 `scripts/finalize.py --help`。
+依赖：Python 3.8+；`pandas` 可选（缺失时回退标准库 `csv`/`json`），无网络依赖。完整说明见 `references/` 与 `scripts/clean.py --help`、`scripts/finalize.py --help`。
